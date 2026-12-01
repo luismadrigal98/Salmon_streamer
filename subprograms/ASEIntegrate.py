@@ -9,7 +9,7 @@ never reads a genome: it takes the DE results produced by EdgeRDE and an
 already computed per-gene ASE table (--ase-counts-file), joins the two by
 gene ID, then:
 
-  1. (Always) Simple categorisation of every gene with both DE and ASE data:
+  1. (Always) Simple categorization of every gene with both DE and ASE data:
        cis, trans_compensatory, trans_only, compensatory, no_divergence
      Only the parent 1 versus parent 2 comparison is classified; cis/trans is
      not defined for parent-versus-F1 or any other contrast, and those DE
@@ -65,20 +65,63 @@ import glob
 import re
 
 
+def spreadsheet_kind(filepath):
+    """
+    Name the spreadsheet format a supposedly tab-separated file is really in.
+
+    A .tsv opened in Excel and saved as a workbook keeps its name but becomes a
+    ZIP archive (.xlsx) or an OLE2 compound file (.xls). Downstream readers do
+    not notice and fail later with errors unrelated to the cause, so check the
+    leading bytes.
+
+    Returns
+    -------
+    str or None
+        A short description of the workbook format, or None for anything else
+        (including gzip-compressed text, which the readers handle).
+    """
+    try:
+        with open(filepath, 'rb') as f:
+            magic = f.read(8)
+    except OSError:
+        return None
+    if magic[:4] == b'PK\x03\x04':
+        return "a ZIP archive, the format of an Excel .xlsx workbook"
+    if magic == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1':
+        return "a legacy Excel .xls workbook"
+    return None
+
+
+def workbook_error(filepath, kind):
+    return (
+        f"{filepath} is not a tab-separated text file: it is {kind}.\n"
+        f"       This usually means it was opened in Excel and saved as a workbook "
+        f"under its old name.\n"
+        f"       Regenerate it, or in Excel use Save As > 'Text (Tab delimited)' "
+        f"and give it back its original name."
+    )
+
+
 def validate_de_results_dir(de_dir):
     """
     Validate that DE results directory exists and contains DE result files.
-    
+
+    Files that turn out to be spreadsheet workbooks, and file names that differ
+    only in letter case (two EdgeRDE runs with differently spelled group names
+    written into one directory), are reported as warnings: only the parental
+    comparison is read, and the R script stops with a clear message if that
+    one is affected.
+
     Parameters
     ----------
     de_dir : str
         Path to DE results directory.
-    
+
     Returns
     -------
     list[str]
         List of found DE result files.
-    
+
     Raises
     ------
     ValueError
@@ -86,14 +129,40 @@ def validate_de_results_dir(de_dir):
     """
     if not os.path.isdir(de_dir):
         raise ValueError(f"DE results directory not found: {de_dir}")
-    
-    de_files = glob.glob(os.path.join(de_dir, "*_DE_results.tsv"))
+
+    de_files = sorted(glob.glob(os.path.join(de_dir, "*_DE_results.tsv")))
     if not de_files:
         raise ValueError(
             f"No *_DE_results.tsv files found in: {de_dir}\n"
             f"       Run EdgeRDE first to generate DE results."
         )
-    
+
+    workbooks = [f for f in de_files if spreadsheet_kind(f)]
+    if workbooks:
+        print(
+            f"WARNING: {len(workbooks)} DE results file(s) are spreadsheet "
+            f"workbooks, not tab-separated text (opened in Excel and saved as a "
+            f"workbook?). Rerun EdgeRDE to regenerate them:",
+            file=sys.stderr,
+        )
+        for f in workbooks:
+            print(f"           {os.path.basename(f)}", file=sys.stderr)
+
+    by_lower = {}
+    for f in de_files:
+        by_lower.setdefault(os.path.basename(f).lower(), []).append(f)
+    case_clashes = [v for v in by_lower.values() if len(v) > 1]
+    if case_clashes:
+        print(
+            f"WARNING: {len(case_clashes)} DE results file name(s) differ only in "
+            f"letter case (e.g. {os.path.basename(case_clashes[0][0])} and "
+            f"{os.path.basename(case_clashes[0][1])}).\n"
+            f"         Two EdgeRDE runs with differently spelled group names "
+            f"probably wrote into this directory, so some of its files are stale. "
+            f"Rerunning EdgeRDE into an empty directory avoids mixing them.",
+            file=sys.stderr,
+        )
+
     return de_files
 
 
@@ -115,11 +184,14 @@ def validate_ase_file(filepath, parent1_label, parent2_label):
     ValueError
         If file format is invalid or required columns are missing.
     """
+    kind = spreadsheet_kind(filepath)
+    if kind:
+        raise ValueError("ASE counts file " + workbook_error(filepath, kind))
     try:
         with open(filepath, 'r') as f:
             # ASErtain tables open with a '#' provenance block.
             lines = [line for line in f if not line.startswith('#')]
-    except IOError as e:
+    except (OSError, UnicodeDecodeError) as e:
         raise ValueError(f"Cannot read ASE counts file: {e}")
     
     if len(lines) < 2:
@@ -314,6 +386,13 @@ def main(args):
                 file=sys.stderr
             )
             sys.exit(1)
+        for label, path in (("Expression file", args.expression_file),
+                            ("Metadata file", args.metadata_file)):
+            kind = spreadsheet_kind(path)
+            if kind:
+                print(f"ERROR: {label} {workbook_error(path, kind)}",
+                      file=sys.stderr)
+                sys.exit(1)
         print("Advanced Ad/Ed analysis enabled", file=sys.stderr)
 
     def r_arg(val):
@@ -393,7 +472,7 @@ ASE counts file required columns:
   <p2>_ratio       Parent 2 allele read fraction (column = <--parent2-label>_ratio).
 
 Examples:
-  # Simple categorisation only (no expression matrix needed)
+  # Simple categorization only (no expression matrix needed)
   SalmonStreamer.py ASEIntegrate \\
     --de-results-dir DE_results/ \\
     --ase-counts-file ase_counts_per_gene.txt \\
@@ -429,7 +508,7 @@ Examples:
         help="Directory for all output files."
     )
 
-    # Labelling
+    # Labeling
     parser.add_argument(
         "--parent1-label", default="parent1",
         help=(

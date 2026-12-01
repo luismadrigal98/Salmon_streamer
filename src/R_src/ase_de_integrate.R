@@ -121,6 +121,41 @@ parent2_label   <- if (length(args) >= 11 && !is.na(args[11]) && args[11] != "NU
 
 dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
 
+# ---------------------------------------------------------------------------
+# Helper: read a tab-separated input, refusing spreadsheet workbooks
+# ---------------------------------------------------------------------------
+# A .tsv that was opened in Excel and saved as a workbook keeps its name but
+# becomes a ZIP archive (.xlsx) or an OLE2 file (.xls). readr does not object:
+# it reads the first file inside the ZIP ('[Content_Types].xml') as a one-row
+# table, and the script then fails much later on a missing column with an
+# error that says nothing about the cause. Check the leading bytes instead.
+
+read_tsv_checked <- function(path, what, required = character(0), ...) {
+  if (!file.exists(path))
+    stop(what, " not found: ", path, call. = FALSE)
+  magic <- readBin(path, "raw", n = 8)
+  is_zip  <- length(magic) >= 4 &&
+    identical(magic[1:4], as.raw(c(0x50, 0x4b, 0x03, 0x04)))
+  is_ole2 <- length(magic) >= 8 &&
+    identical(magic, as.raw(c(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1)))
+  if (is_zip || is_ole2)
+    stop(what, " is not a tab-separated text file: ", path, "\n",
+         "  It is ", if (is_zip) "a ZIP archive, the format of an Excel .xlsx workbook"
+                     else "a legacy Excel .xls workbook", ". ",
+         "This usually means the file was opened in Excel and saved as a workbook ",
+         "under its old .tsv name. Regenerate it (for DE results, rerun EdgeRDE), ",
+         "or in Excel use Save As > 'Text (Tab delimited)' and give it back its ",
+         ".tsv name. Regenerating is safer: Excel can rewrite IDs and numbers on ",
+         "the way in.", call. = FALSE)
+  tbl <- read_tsv(path, show_col_types = FALSE, ...)
+  missing <- setdiff(required, colnames(tbl))
+  if (length(missing) > 0)
+    stop(what, " is missing column(s) ", paste(missing, collapse = ", "),
+         ": ", path, "\n  Columns found: ",
+         paste(head(colnames(tbl), 20), collapse = ", "), call. = FALSE)
+  tbl
+}
+
 cat("=== SalmonStreamer ASEIntegrate Analysis ===\n")
 cat("DE results dir  :", de_results_dir, "\n")
 cat("ASE counts file :", ase_counts_file, "\n")
@@ -147,10 +182,7 @@ cat("\n")
 # 2. Load ASE counts
 # ---------------------------------------------------------------------------
 
-if (!file.exists(ase_counts_file))
-  stop("ASE counts file not found: ", ase_counts_file)
-
-ase_raw <- read_tsv(ase_counts_file, show_col_types = FALSE, comment = "#")
+ase_raw <- read_tsv_checked(ase_counts_file, "ASE counts file", comment = "#")
 
 p1_ratio_col <- paste0(parent1_label, "_ratio")
 p2_ratio_col <- paste0(parent2_label, "_ratio")
@@ -254,7 +286,7 @@ orient_comparison <- function(cmp) {
 # Helper: classify gene regulatory category from DE + ASE
 # ---------------------------------------------------------------------------
 
-categorise_gene <- function(is_de, is_biased, bias_toward_p1, logfc) {
+categorize_gene <- function(is_de, is_biased, bias_toward_p1, logfc) {
   # `logfc` must already be oriented parent 1 minus parent 2 (see
   # orient_comparison); a positive value then means higher in parent 1.
   if (is_de && is_biased) {
@@ -295,7 +327,8 @@ for (de_file in de_files) {
         "(logFC sign flipped so that positive = higher in parent 1)", "\n")
 
   parental_found <- c(parental_found, cmp)
-  de_data <- read_tsv(de_file, show_col_types = FALSE)
+  de_data <- read_tsv_checked(de_file, "DE results file",
+                              required = c("TranscriptID", "logFC", "FDR"))
 
   # Strip .T[digit] transcript suffix so gene IDs match ASE gene_id
   de_data$gene_id_base <- sub("\\.T[0-9]+$", "", de_data$TranscriptID)
@@ -322,7 +355,7 @@ for (de_file in de_files) {
       is_biased  = is_biased_input,
       bias_p1    = predominant_bias == parent1_label,
       ase_de_category = mapply(
-        categorise_gene, is_DE, is_biased, bias_p1, logFC_parent1_vs_parent2
+        categorize_gene, is_DE, is_biased, bias_p1, logFC_parent1_vs_parent2
       ),
       # The standard decomposition (cis = F1 allelic log-ratio, total = parental
       # log-ratio, trans = total - cis), reported as descriptive quantities.
@@ -339,7 +372,7 @@ for (de_file in de_files) {
   # Category summary
   summary_tbl <- merged %>%
     group_by(ase_de_category) %>%
-    summarise(
+    summarize(
       n_genes           = n(),
       avg_logFC_parent1_vs_parent2 = mean(logFC_parent1_vs_parent2, na.rm = TRUE),
       avg_parent1_ratio = mean(.data[[p1_ratio_col]], na.rm = TRUE),
@@ -351,15 +384,15 @@ for (de_file in de_files) {
   cat("  Category breakdown:\n")
   print(as.data.frame(summary_tbl))
 
-  # Scatter plot: oriented logFC vs parent-1 allele fraction, coloured by category
+  # Scatter plot: oriented logFC vs parent-1 allele fraction, colored by category
   p_scatter <- ggplot(
     merged,
     aes(x = logFC_parent1_vs_parent2, y = .data[[p1_ratio_col]],
         color = ase_de_category)
   ) +
     geom_point(alpha = 0.6, size = 1.5) +
-    geom_hline(yintercept = 0.5, linetype = "dashed", colour = "grey50") +
-    geom_vline(xintercept = 0,   linetype = "dashed", colour = "grey50") +
+    geom_hline(yintercept = 0.5, linetype = "dashed", color = "gray50") +
+    geom_vline(xintercept = 0,   linetype = "dashed", color = "gray50") +
     scale_color_brewer(palette = "Set2", name = "Category") +
     labs(
       title   = paste("ASE bias vs Differential Expression:", cmp),
@@ -426,8 +459,8 @@ if (length(all_cis_candidates) > 0) {
 #
 #   Cis-only                    allelic imbalance, no trans component
 #   Trans-only                  parents differ, alleles balanced in the F1
-#   Cis + Trans (Reinforcing)   cis and trans favour the same parent
-#   Cis x Trans (Opposing)      cis and trans favour opposite parents
+#   Cis + Trans (Reinforcing)   cis and trans favor the same parent
+#   Cis x Trans (Opposing)      cis and trans favor opposite parents
 #   Compensatory                allelic imbalance, parents do not differ
 #   Conserved                   neither
 #   Ambiguous                   parents differ but neither component clears
@@ -451,7 +484,7 @@ if (length(all_cis_candidates) > 0) {
 #        of expression, which is a different question from cis versus trans: a
 #        purely additive trans difference leaves Ed at zero, and an F1 can
 #        resemble the parent whose allele it expresses LESS. Earlier versions
-#        classified on the signs of Ad and Ed, which labelled a pure-cis,
+#        classified on the signs of Ad and Ed, which labeled a pure-cis,
 #        additive gene "Ambiguous" and could label opposing cis and trans
 #        effects "Reinforcing".
 #
@@ -490,20 +523,15 @@ if (run_advanced) {
 
   if (!requireNamespace("edgeR", quietly = TRUE))
     stop("The Ad/Ed analysis needs the Bioconductor package 'edgeR' for TMM ",
-         "normalisation. Install it, or drop --expression-file to run the ",
+         "normalization. Install it, or drop --expression-file to run the ",
          "DE + ASE integration alone.")
-  if (!file.exists(expression_file))
-    stop("Expression file not found: ", expression_file)
-  if (!file.exists(metadata_file))
-    stop("Metadata file not found: ", metadata_file)
-
-  # Load and normalise expression
-  expr_raw    <- read_tsv(expression_file, show_col_types = FALSE)
+  # Load and normalize expression
+  expr_raw    <- read_tsv_checked(expression_file, "Expression file")
   gene_ids    <- expr_raw[[1]]
   expr_matrix <- as.matrix(expr_raw[, -1])
   rownames(expr_matrix) <- gene_ids
 
-  meta <- read_tsv(metadata_file, show_col_types = FALSE)
+  meta <- read_tsv_checked(metadata_file, "Metadata file")
   col_lower <- tolower(colnames(meta))
   if ("sample_name" %in% col_lower)
     colnames(meta)[col_lower == "sample_name"] <- "Sample"
@@ -525,7 +553,7 @@ if (run_advanced) {
   meta <- meta[meta$Sample %in% colnames(expr_matrix), ]
   expr_matrix <- expr_matrix[, meta$Sample, drop = FALSE]
 
-  # TMM normalisation
+  # TMM normalization
   dge_ase <- edgeR::DGEList(counts = expr_matrix)
   dge_ase <- edgeR::calcNormFactors(dge_ase, method = "TMM")
   norm_cpm <- edgeR::cpm(dge_ase, normalized.lib.sizes = TRUE)
@@ -610,7 +638,7 @@ if (run_advanced) {
   if (nrow(plot_data) > 0) {
     group_stats <- plot_data %>%
       group_by(Regulation) %>%
-      summarise(
+      summarize(
         n      = n(),
         r      = tryCatch(cor.test(Ad, Ed)$estimate, error = function(e) NA_real_),
         p_val  = tryCatch(cor.test(Ad, Ed)$p.value,  error = function(e) NA_real_),
@@ -620,26 +648,26 @@ if (run_advanced) {
 
     plot_data <- left_join(plot_data, group_stats, by = "Regulation")
 
-    class_colours <- c("Cis + Trans (Reinforcing)" = "#E41A1C",
+    class_colors <- c("Cis + Trans (Reinforcing)" = "#E41A1C",
                        "Cis x Trans (Opposing)"    = "#377EB8",
-                       "Trans-only"                = "grey50",
+                       "Trans-only"                = "gray50",
                        "Cis-only"                  = "#4DAF4A")
-    label_colours <- setNames(class_colours[group_stats$Regulation],
+    label_colors <- setNames(class_colors[group_stats$Regulation],
                               group_stats$label)
 
     p_reg <- ggplot(plot_data,
                     aes(x = Ad, y = Ed, color = label, fill = label)) +
       geom_point(alpha = 0.55, size = 1.8) +
       geom_smooth(method = "lm", se = TRUE, alpha = 0.15) +
-      geom_vline(xintercept = 0, linetype = "dotted", colour = "black") +
-      geom_hline(yintercept = 0, linetype = "dotted", colour = "black") +
-      scale_color_manual(values = label_colours) +
-      scale_fill_manual(values = label_colours) +
+      geom_vline(xintercept = 0, linetype = "dotted", color = "black") +
+      geom_hline(yintercept = 0, linetype = "dotted", color = "black") +
+      scale_color_manual(values = label_colors) +
+      scale_fill_manual(values = label_colors) +
       labs(
         title    = "Allelic deviation vs expression inheritance",
         subtitle = paste("Ad: F1 allelic imbalance. Ed: F1 departure from mid-parent",
                          "expression (dominance). Parentally DE genes only;",
-                         "colour = cis/trans class."),
+                         "color = cis/trans class."),
         x        = paste0("Allelic Deviation (Ad)\n",
                           "(negative = ", parent1_label, " bias)"),
         y        = paste0("Expression-inheritance Deviation (Ed)\n",

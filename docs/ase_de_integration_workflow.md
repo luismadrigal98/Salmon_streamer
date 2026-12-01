@@ -75,7 +75,7 @@ python SalmonStreamer.py EdgeRDE \
 
 ### Step 3: Prepare ASE Counts File
 
-`ASEIntegrate` does not compute allele-specific expression. It consumes a finished per-gene ASE table and joins it to the DE results by gene ID, so the allele counting has to be done beforehand with a separate tool. Two formats are accepted and recognised from their columns (full specification in the [Input Format Specification](./input_format_specification.md#ase-counts-file)):
+`ASEIntegrate` does not compute allele-specific expression. It consumes a finished per-gene ASE table and joins it to the DE results by gene ID, so the allele counting has to be done beforehand with a separate tool. Two formats are accepted and recognized from their columns (full specification in the [Input Format Specification](./input_format_specification.md#ase-counts-file)):
 
 - **An [ASErtain](https://github.com/luismadrigal98/ASErtain) gene table** (preferred). ASErtain computes ASE from a single reference genome, a VCF covering the parents and the F1s, and the F1 BAM files. See [Using ASErtain output](#using-asertain-output-preferred) below.
 - **The summary table** shown next: the format written by `ase_read_counter.py` of the EDGE_Penstemon pipeline, which can also be built by hand.
@@ -101,7 +101,7 @@ With this table a gene counts as allelically biased when `bias_ratio > 0.5`. Tha
 
 #### Using ASErtain output (preferred)
 
-Pass ASErtain's per-gene table (`<prefix>.gene_ase.tsv`) to `--ase-counts-file` as it is, and set `--parent1-label` / `--parent2-label` to the two lineage labels of the ASErtain config. `ASEIntegrate` recognises the table from its columns and reads it like this:
+Pass ASErtain's per-gene table (`<prefix>.gene_ase.tsv`) to `--ase-counts-file` as it is, and set `--parent1-label` / `--parent2-label` to the two lineage labels of the ASErtain config. `ASEIntegrate` recognizes the table from its columns and reads it like this:
 
 | ASEIntegrate needs | Taken from the ASErtain table |
 |--------------------|-------------------------------|
@@ -230,7 +230,7 @@ The file keeps every column of the DE table and adds `gene_id_base` (the ID used
 
 **Trans-compensatory** genes (`trans_compensatory`):
 - Allelic bias (`is_biased`), but opposite to the direction of DE
-- Example: Parent1 has more expression, but the F1 reads favour the Parent2 allele
+- Example: Parent1 has more expression, but the F1 reads favor the Parent2 allele
 - **Interpretation**: Cis differences exist, but trans factors overcorrect expression levels
 
 ---
@@ -239,7 +239,7 @@ The file keeps every column of the DE table and adds `gene_id_base` (the ID used
 
 When you provide the expression matrix, the metadata and the three group labels, `ASEIntegrate` adds a classification that uses the parents' and the F1's own expression levels, and reports two deviations, **Ad** and **Ed**.
 
-Expression is TMM-normalised to CPM and averaged within each group, giving `parent1_avg`, `parent2_avg` and `hybrid_avg`. Then, per gene:
+Expression is TMM-normalized to CPM and averaged within each group, giving `parent1_avg`, `parent2_avg` and `hybrid_avg`. Then, per gene:
 
 - `cis_log2` = log2 of the F1 allelic ratio, parent 1 over parent 2.
 - `parental_log2` = log2 of `parent1_avg` over `parent2_avg`.
@@ -266,7 +266,7 @@ The thresholds are descriptive. There is no statistical test of the trans compon
 - `position_ratio = (hybrid_avg - parent2_avg) / (parent1_avg - parent2_avg)` places the F1's *total* expression between the parents: 1 is the parent 1 level, 0 the parent 2 level.
 - `Ed = 0.5 - position_ratio`: the departure of F1 expression from the mid-parent value. Negative means the F1 is parent 1-like.
 
-`Ed` measures dominance of expression, which is a different question from cis versus trans: a purely additive trans difference leaves `Ed` at zero, and an F1 can resemble the parent whose allele it expresses less. (Earlier versions classified on the signs of `Ad` and `Ed`; that labelled a pure-cis, additive gene `Ambiguous` and could label opposing cis and trans effects `Reinforcing`.) Because `Ed` divides by the parental difference, it is computed only where `parents_differ` is true and is `NA` elsewhere.
+`Ed` measures dominance of expression, which is a different question from cis versus trans: a purely additive trans difference leaves `Ed` at zero, and an F1 can resemble the parent whose allele it expresses less. (Earlier versions classified on the signs of `Ad` and `Ed`; that labeled a pure-cis, additive gene `Ambiguous` and could label opposing cis and trans effects `Reinforcing`.) Because `Ed` divides by the parental difference, it is computed only where `parents_differ` is true and is `NA` elsewhere.
 
 **Output file** (`ase_vs_de_ad_ed_data.tsv`), selected columns, illustrative values:
 ```
@@ -286,12 +286,27 @@ The file holds the ASE columns (for an ASErtain table, the mapped ones), `is_bia
 - `trans_log2` here uses `parental_log2` from mean CPM, so it differs from the `trans_log2` of `*_with_ASE.tsv`, which uses the DE fold change.
 - Gene IDs are matched after stripping any `.T[digit]` suffix from the expression matrix, as in the basic join.
 - The metadata file needs `sample_name` and `group` columns, and the sample names must equal the expression-matrix column headers as they are: there is no `--sample-suffix` here, and groups are not derived from `species`+`tissue`.
-- `regulatory_divergence_regressions.pdf` / `.png` plots `Ad` against `Ed` for parentally DE genes, coloured by `Regulation` with one regression line per class, leaving out `Ambiguous` genes and genes with `Ed` outside -1.5 to 1.5.
-- The Ad/Ed block needs the Bioconductor package `edgeR` for TMM normalisation; the basic analysis does not.
+- `regulatory_divergence_regressions.pdf` / `.png` plots `Ad` against `Ed` for parentally DE genes, colored by `Regulation` with one regression line per class, leaving out `Ambiguous` genes and genes with `Ed` outside -1.5 to 1.5.
+- The Ad/Ed block needs the Bioconductor package `edgeR` for TMM normalization; the basic analysis does not.
 
 ---
 
 ## Common Issues & Troubleshooting
+
+### Issue: "is not a tab-separated text file: it is a ZIP archive"
+
+**Problem**: An input that should be tab-separated text was opened in Excel and saved as a workbook (`.xlsx`, or `.xls`) while keeping its `.tsv` name. Before this check existed, the same file made R print `Multiple files in zip: reading '[Content_Types].xml'` and then fail on a missing `TranscriptID` column.
+
+**Solution**:
+1. Regenerate the file rather than re-saving it: for DE results, rerun `EdgeRDE`. Excel can rewrite gene IDs and numbers when it opens a text file, so a copy that went through it is not guaranteed to match the original.
+2. If regenerating is not possible, in Excel use Save As > "Text (Tab delimited)" and give the file back its original name.
+3. To browse results, open a copy, not the file the pipeline reads.
+
+### Issue: "DE results file name(s) differ only in letter case"
+
+**Problem**: The DE directory holds files such as `A_vs_f1_corolla_DE_results.tsv` and `A_vs_F1_corolla_DE_results.tsv`. Two `EdgeRDE` runs with differently spelled group names wrote into the same directory, so some files are stale. A comparison whose name is the same in both runs holds whichever run wrote it last.
+
+**Solution**: Rerun `EdgeRDE` into an empty directory and point `--de-results-dir` there.
 
 ### Issue: "No matching samples found"
 
@@ -316,11 +331,11 @@ The file holds the ASE columns (for an ASErtain table, the mapped ones), `is_bia
 1. Check if count matrix IDs have `.T1`, `.T2` suffixes (transcript variants)
 2. ASE file should just have gene IDs (the script strips suffixes from the DE side automatically)
 3. Verify IDs match exactly; they are case-sensitive (`GENE0001` is not `gene0001`)
-4. When no gene of the parental comparison has an ASE row, the run stops with the "No DE comparison could be identified" message described next
+4. When no gene of the parental comparison has an ASE row, the run stops with "The parental comparison was found ... but none of its gene IDs occur in the ASE table"
 
 ### Issue: "No DE comparison could be identified as parent 1 versus parent 2"
 
-**Problem**: No `*_DE_results.tsv` file was recognised as the parental comparison, so nothing was classified.
+**Problem**: No `*_DE_results.tsv` file was recognized as the parental comparison, so nothing was classified.
 
 **Solution**:
 1. Pass `--parent1-group` and `--parent2-group` with the two group names exactly as they appear in the DE file name (`<A>_vs_<B>_DE_results.tsv`)
@@ -340,7 +355,7 @@ The file holds the ASE columns (for an ASErtain table, the mapped ones), `is_bia
 
 ### Issue: "ASErtain gene table has neither 'mean_..._ratio' nor ..."
 
-**Problem**: The table was recognised as an ASErtain gene table, but neither label matches its allele-fraction column.
+**Problem**: The table was recognized as an ASErtain gene table, but neither label matches its allele-fraction column.
 
 **Solution**: Set `--parent1-label` / `--parent2-label` to the two lineage labels of the ASErtain config (`variable` and `fixed` if the run used ASErtain's defaults). The error message lists the columns that were found.
 
