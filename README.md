@@ -109,13 +109,13 @@ Salmon Streamer provides the following subcommands:
 - R with qtl package (for QTL analysis)
 
 ### Python Packages
+- biopython
 - pandas
 - numpy
 - scipy
 - tqdm
-- argparse
-- subprocess
-- logging
+
+`SalmonStreamer.py` imports every subcommand at startup, so all five are needed whichever subcommand you run. It checks for them first and names any that are missing.
 
 ### Optional for HPC
 - SLURM (for cluster job submission)
@@ -134,14 +134,16 @@ Salmon Streamer provides the following subcommands:
     conda activate salmon
     ```
 
-    This installs all required dependencies (Python 3.12, Salmon 1.10.3, Liftoff 1.6.2, Minimap2 2.28, pandas, numpy, scipy, tqdm, matplotlib, and more).
+    This installs all required dependencies (Python 3.12, Salmon 1.10.3, Liftoff 1.6.3, Minimap2 2.29, biopython, pandas, numpy, scipy, tqdm, matplotlib, and more).
+
+    Activate the environment in every new shell, and in every job script, before running `SalmonStreamer.py`. If it is not active, the run stops at once with `ERROR: Python package(s) missing ...` and shows which Python it found.
 
     > **Note:** If you prefer to install dependencies manually or need a different Python version, you can instead run:
     > ```bash
     > conda create --name salmon python=3.8
     > conda activate salmon
     > conda install -c bioconda salmon liftoff minimap2
-    > pip install pandas numpy scipy tqdm
+    > pip install biopython pandas numpy scipy tqdm
     > # R and qtl package (if running QTL analysis)
     > conda install -c conda-forge r-base
     > R -e "install.packages('qtl', repos='https://cran.r-project.org')"
@@ -681,7 +683,7 @@ python SalmonStreamer.py EdgeRDEFromNormalized \
 
 #### Paralog-Aware Differential Expression
 
-Some genes cannot be told apart by RNAseq reads. When every read that hits one copy hits the others equally well, Salmon's per-gene count is one arbitrary split of a shared pool rather than a measurement, and a DE test on that number is testing the EM's initialisation. These four subcommands find those genes, verify the calls against gene trees, and collapse the unresolvable ones into single features.
+Some genes cannot be told apart by RNAseq reads. When every read that hits one copy hits the others equally well, Salmon's per-gene count is one arbitrary split of a shared pool rather than a measurement, and a DE test on that number is testing the EM's initialization. These four subcommands find those genes, verify the calls against gene trees, and collapse the unresolvable ones into single features.
 
 The important design point: **ambiguity alone does not make a gene unusable.** The EM estimator is unbiased at every ambiguity level; what degrades is variance, roughly as `1/sqrt(unique reads)`. A gene sharing 90% of its reads but holding thousands of its own is estimated fine, while a gene sharing 40% with almost no unique reads is not. So the merge criterion is *"can this copy be estimated by itself?"* — the conjunction of `--min-ambiguity` and `--min-unique-reads` — not *"is it a paralog?"*.
 
@@ -746,7 +748,7 @@ This resolves tree tip labels to gene IDs, classifies every within-genome pair b
 
 Derive the cutoff from the report rather than reading a value off the grid: the decisive number is the lowest ambiguity among pairs the trees confirm *and* the reads detect, and the sweep includes that exact value as its own row. Re-run this step whenever the trees change, and re-derive the threshold from the new output — a tree edit moves the cutoff, and a threshold left over from the previous round matches neither set of trees.
 
-**Gene-conversion screen.** `--conversion-report` collects pairs where read behaviour and tree position disagree: the reads cannot separate the copies, but the tree places them far apart, or places another taxon's gene closer to one copy than the copies are to each other. Under plain divergent evolution those two axes are redundant, which is why detection normally falls off cleanly with patristic distance; conversion breaks the redundancy by overwriting one copy with the other after the duplication. Tune with `--conversion-min-ambiguity` (default `0.2`) and `--conversion-min-distance` (default `0.05`, below the ~0.08 point where 150 bp reads normally start separating copies).
+**Gene-conversion screen.** `--conversion-report` collects pairs where read behavior and tree position disagree: the reads cannot separate the copies, but the tree places them far apart, or places another taxon's gene closer to one copy than the copies are to each other. Under plain divergent evolution those two axes are redundant, which is why detection normally falls off cleanly with patristic distance; conversion breaks the redundancy by overwriting one copy with the other after the duplication. Tune with `--conversion-min-ambiguity` (default `0.2`) and `--conversion-min-distance` (default `0.05`, below the ~0.08 point where 150 bp reads normally start separating copies).
 
 This is a screen, not a test. A misassembled duplicate, an under-sampled tree, or a badly aligned region produces the same pattern — and so, most commonly, does ordinary rate variation along a gene: a conserved domain keeps an old pair's reads ambiguous with no conversion at all. The screen only sees genes that appear in the supplied trees. Confirm a candidate with sequence-level evidence — a sliding-window identity scan across the pair, or a formal test such as GENECONV — before calling conversion. An empty report is a real result: it means read ambiguity tracks tree divergence with no outliers in the families you supplied.
 
@@ -880,10 +882,10 @@ python SalmonStreamer.py ASEIntegrate \
 - `{comparison}_with_ASE.tsv`: Merged DE + ASE; the category is in the `ase_de_category` column
 - `{comparison}_ASE_category_summary.tsv`: One row per category (`ase_de_category`, `n_genes`, `avg_logFC_parent1_vs_parent2`, `avg_parent1_ratio`)
 - `{comparison}_ASE_vs_DE.pdf` / `.png`: Scatter plot (parent 1 / parent 2 logFC vs. parent 1 allele ratio)
-- `cis_regulatory_candidates_all.tsv`: All genes labelled `cis`
+- `cis_regulatory_candidates_all.tsv`: All genes labeled `cis`
 - Advanced mode also produces:
   - `ase_vs_de_ad_ed_data.tsv`: Per-gene `cis_log2`, `parental_log2`, `trans_log2`, the `Regulation` class, and the `Ad` / `Ed` deviations
-  - `regulatory_divergence_regressions.pdf` / `.png`: `Ad` vs. `Ed` for parentally DE genes, coloured by class
+  - `regulatory_divergence_regressions.pdf` / `.png`: `Ad` vs. `Ed` for parentally DE genes, colored by class
 
 Only the parent 1 versus parent 2 comparison gets these files. `{comparison}_with_ASE.tsv` carries `logFC_parent1_vs_parent2` (the fold change re-oriented so that positive means higher in parent 1) next to the original `logFC`, plus `cis_log2` (log2 F1 allelic ratio) and `trans_log2` (parental log-ratio minus `cis_log2`).
 
@@ -1060,7 +1062,7 @@ s4_62-107	f2
 ### Common Issues
 
 1. **Memory Errors**: Increase `--memory` parameter for large datasets
-2. **Missing Dependencies**: Ensure all required software is installed and in PATH
+2. **Missing Dependencies**: Ensure all required software is installed and in PATH. `ModuleNotFoundError: No module named 'Bio'` (or `ERROR: Python package(s) missing`) almost always means the conda environment is not active: run `conda activate salmon`, or the name you gave it, and check with `which python`. A job script needs the same activation.
 3. **File Format Issues**: Check that input files match expected formats
 4. **Permission Errors**: Ensure write permissions in output directories
 

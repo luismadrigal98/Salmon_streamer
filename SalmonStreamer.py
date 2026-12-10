@@ -11,8 +11,37 @@ Salmon streamer is a compilation of a bioinformatic pipeline for RNA-seq data an
 """
 
 import argparse
+import importlib.util
 import sys
 import os
+
+# Every subcommand below is imported at startup, so every subcommand needs all
+# of these packages, even one that never uses them. Check first: otherwise a
+# missing package surfaces as a traceback from deep inside an unrelated import.
+REQUIRED_PYTHON_PACKAGES = {  # module name -> conda / pip package name
+    'Bio': 'biopython',
+    'numpy': 'numpy',
+    'pandas': 'pandas',
+    'scipy': 'scipy',
+    'tqdm': 'tqdm',
+}
+
+missing_packages = [pkg for mod, pkg in REQUIRED_PYTHON_PACKAGES.items()
+                    if importlib.util.find_spec(mod) is None]
+if missing_packages:
+    sys.exit(
+        "ERROR: Python package(s) missing from the Python running SalmonStreamer:\n"
+        f"         missing : {', '.join(missing_packages)}\n"
+        f"         python  : {sys.executable}\n"
+        "       Every subcommand loads all of SalmonStreamer's packages at startup, so\n"
+        "       this applies even to subcommands that do not use them.\n"
+        "       Usually the SalmonStreamer conda environment is not active in this shell\n"
+        "       (or in this job script). To fix:\n"
+        "         conda env list          # 'salmon' if it was created from conda_env.yml\n"
+        "         conda activate salmon   # or the name you gave it\n"
+        "       If no such environment exists, create it with:\n"
+        "         conda env create -f conda_env.yml"
+    )
 
 # Add the src directory to the path
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
