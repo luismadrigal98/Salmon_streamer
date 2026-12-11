@@ -1062,7 +1062,7 @@ s4_62-107	f2
 ### Common Issues
 
 1. **Memory Errors**: Increase `--memory` parameter for large datasets
-2. **Missing Dependencies**: Ensure all required software is installed and in PATH. `ModuleNotFoundError: No module named 'Bio'` (or `ERROR: Python package(s) missing`) almost always means the conda environment is not active: run `conda activate salmon`, or the name you gave it, and check with `which python`. A job script needs the same activation.
+2. **Missing Dependencies**: Ensure all required software is installed and in PATH. `ModuleNotFoundError: No module named 'Bio'` (or `ERROR: Python package(s) missing`) means `python` is not the SalmonStreamer environment's Python. Either the environment is not active (`conda activate salmon`, or the name you gave it), or it is active but another directory comes before it on PATH, which loading a conda module after `conda activate` does. The prompt and `conda env list` show the active environment even then, so check `which python`: it must print a path inside the environment. `conda deactivate && conda activate <env> && hash -r` restores the order. The startup error message says which of these cases applies. A job script needs the same activation.
 3. **File Format Issues**: Check that input files match expected formats
 4. **Permission Errors**: Ensure write permissions in output directories
 

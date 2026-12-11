@@ -26,22 +26,65 @@ REQUIRED_PYTHON_PACKAGES = {  # module name -> conda / pip package name
     'tqdm': 'tqdm',
 }
 
+def missing_package_message(missing):
+    """Explain a missing package, telling apart the three usual causes.
+
+    An active conda environment does not guarantee that 'python' comes from
+    it: the prompt and `conda env list` follow CONDA_PREFIX, while 'python' is
+    whatever PATH finds first. So compare the two before giving advice.
+    """
+    exe = os.path.realpath(sys.executable)
+    prefix = os.environ.get('CONDA_PREFIX')
+    name = os.environ.get('CONDA_DEFAULT_ENV') or prefix
+    head = (
+        "ERROR: Python package(s) missing from the Python running SalmonStreamer:\n"
+        f"         missing : {', '.join(missing)}\n"
+        f"         python  : {exe}\n"
+        "       Every subcommand loads all of SalmonStreamer's packages at startup, so\n"
+        "       this applies even to subcommands that do not use them.\n"
+    )
+    create = "         conda env create -f conda_env.yml"
+
+    if not prefix:
+        return head + (
+            "       No conda environment is active in this shell (or job script). To fix:\n"
+            "         conda env list          # 'salmon' if it was created from conda_env.yml\n"
+            "         conda activate salmon   # or the name you gave it\n"
+            "       If no such environment exists, create it with:\n" + create
+        )
+
+    prefix = os.path.realpath(prefix)
+    if os.path.commonpath([exe, prefix]) != prefix:
+        env_python = os.path.join(prefix, 'bin', 'python')
+        where = (f"       Conda environment '{name}' is active ({prefix}),\n"
+                 "       but 'python' runs the one above, which is outside it.\n")
+        if os.path.exists(env_python):
+            return head + where + (
+                "       Another directory comes before the environment on PATH; loading\n"
+                "       a conda module after 'conda activate' does this. To fix:\n"
+                f"         conda deactivate && conda activate {name} && hash -r\n"
+                "         which python            # must now print a path inside the environment\n"
+                "       Or run the environment's Python directly:\n"
+                f"         {env_python} SalmonStreamer.py ..."
+            )
+        return head + where + (
+            f"       The environment has no Python of its own ({env_python} is\n"
+            "       missing), so it is incomplete or damaged. Recreate it, under a new\n"
+            "       name or after removing this one:\n" + create
+        )
+
+    return head + (
+        f"       The active conda environment '{name}' ({prefix}) does not have them, so\n"
+        "       it is not the SalmonStreamer environment (or was not built from\n"
+        "       conda_env.yml). Activate the right one (see 'conda env list'), or\n"
+        "       create it with:\n" + create
+    )
+
+
 missing_packages = [pkg for mod, pkg in REQUIRED_PYTHON_PACKAGES.items()
                     if importlib.util.find_spec(mod) is None]
 if missing_packages:
-    sys.exit(
-        "ERROR: Python package(s) missing from the Python running SalmonStreamer:\n"
-        f"         missing : {', '.join(missing_packages)}\n"
-        f"         python  : {sys.executable}\n"
-        "       Every subcommand loads all of SalmonStreamer's packages at startup, so\n"
-        "       this applies even to subcommands that do not use them.\n"
-        "       Usually the SalmonStreamer conda environment is not active in this shell\n"
-        "       (or in this job script). To fix:\n"
-        "         conda env list          # 'salmon' if it was created from conda_env.yml\n"
-        "         conda activate salmon   # or the name you gave it\n"
-        "       If no such environment exists, create it with:\n"
-        "         conda env create -f conda_env.yml"
-    )
+    sys.exit(missing_package_message(missing_packages))
 
 # Add the src directory to the path
 sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
